@@ -1,0 +1,55 @@
+<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>截图去黑边</title>
+<style>body{font-family:sans-serif;margin:0;padding:20px;background:#111;color:#fff;text-align:center}
+label{display:block;background:#ff7a00;color:#fff;font-size:22px;padding:22px;border-radius:16px;margin:20px 0}
+input{display:none}img{max-width:100%;border-radius:12px;margin-top:14px}
+a.btn{display:block;background:#07c160;color:#fff;font-size:19px;padding:16px;border-radius:14px;text-decoration:none;margin:10px 0}
+#zip{display:none;background:#2979ff}p{color:#aaa}.item{border-top:1px solid #333;padding:10px 0}</style></head><body>
+<h2>截图去黑边 v4</h2><p>可一次选多张，自动去上下黑边，保持原图格式</p>
+<label for="f">点这里选截图（可多选）</label>
+<input id="f" type="file" accept="image/*" multiple>
+<div id="msg"></div><a id="zip" class="btn">全部打包下载 ZIP</a><div id="list"></div>
+<p>保存不了就长按图片存相册</p>
+<script>
+const results=[];
+function crc32(buf){let t=crc32.t;if(!t){t=crc32.t=[];for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;t[n]=c;}}let c=0xFFFFFFFF;for(let i=0;i<buf.length;i++)c=t[(c^buf[i])&255]^(c>>>8);return (c^0xFFFFFFFF)>>>0;}
+async function makeZip(){const enc=new TextEncoder();let parts=[],central=[],offset=0;
+ for(const r of results){const name=enc.encode(r.name),data=new Uint8Array(await r.blob.arrayBuffer()),crc=crc32(data);
+  const h=new DataView(new ArrayBuffer(30));h.setUint32(0,0x04034b50,true);h.setUint16(4,20,true);h.setUint16(8,0x0800,true);
+  h.setUint32(14,crc,true);h.setUint32(18,data.length,true);h.setUint32(22,data.length,true);h.setUint16(26,name.length,true);
+  parts.push(h.buffer,name,data);
+  const c=new DataView(new ArrayBuffer(46));c.setUint32(0,0x02014b50,true);c.setUint16(4,20,true);c.setUint16(6,20,true);c.setUint16(10,0x0800,true);
+  c.setUint32(16,crc,true);c.setUint32(20,data.length,true);c.setUint32(24,data.length,true);c.setUint16(28,name.length,true);c.setUint32(42,offset,true);
+  central.push(c.buffer,name);offset+=30+name.length+data.length;}
+ const cdSize=central.reduce((a,b)=>a+b.byteLength,0);
+ const e=new DataView(new ArrayBuffer(22));e.setUint32(0,0x06054b50,true);e.setUint16(8,results.length,true);e.setUint16(10,results.length,true);
+ e.setUint32(12,cdSize,true);e.setUint32(16,offset,true);
+ return new Blob([...parts,...central,e.buffer],{type:'application/zip'});}
+function crop(file){return new Promise(res=>{const img=new Image();
+ img.onload=()=>{const w=img.naturalWidth,h=img.naturalHeight;
+  const c=document.createElement('canvas');c.width=w;c.height=h;
+  const x=c.getContext('2d');x.drawImage(img,0,0);
+  const d=x.getImageData(0,0,w,h).data;
+  const dark=y=>{let n=0,t=0;for(let i=0;i<w;i+=4){t++;const p=(y*w+i)*4;if(d[p]+d[p+1]+d[p+2]<75)n++;}return n>t*0.98;};
+  let top=0;for(let y=Math.floor(h*0.05);y<h;y++){if(!dark(y)){top=y;break;}}
+  let bottom=h-1;for(let y=Math.floor(h*0.6);y<h;y++){if(dark(y)){bottom=y-1;break;}}
+  const o=document.createElement('canvas');o.width=w;o.height=bottom-top+1;
+  o.getContext('2d').drawImage(c,0,top,w,o.height,0,0,w,o.height);
+  const type=file.type==='image/png'?'image/png':file.type==='image/webp'?'image/webp':'image/jpeg';
+  const ext=type.split('/')[1].replace('jpeg','jpg');
+  o.toBlob(b=>res({blob:b,ext,w,h:o.height,name:file.name.replace(/\.[^.]+$/,'')+'-去黑边.'+ext}),type,1.0);};
+ img.src=URL.createObjectURL(file);});}
+document.getElementById('f').addEventListener('change',async e=>{
+ const files=[...e.target.files];if(!files.length)return;
+ const list=document.getElementById('list');list.innerHTML='';results.length=0;
+ document.getElementById('msg').textContent='正在处理 '+files.length+' 张…';
+ for(const f of files){const r=await crop(f);results.push(r);
+  const u=URL.createObjectURL(r.blob);
+  list.insertAdjacentHTML('beforeend','<div class="item"><img src="'+u+'"><p>'+r.name+' '+r.w+'×'+r.h+' '+r.ext.toUpperCase()+'</p><a class="btn" href="'+u+'" download="'+r.name+'">保存这张</a></div>');}
+ document.getElementById('msg').textContent='全部裁好了，共 '+results.length+' 张';
+ const z=document.getElementById('zip');z.style.display='block';
+ z.onclick=async ev=>{ev.preventDefault();const u=URL.createObjectURL(await makeZip());
+  const a=document.createElement('a');a.href=u;a.download='去黑边.zip';a.click();};
+});
+</script></body></html>
